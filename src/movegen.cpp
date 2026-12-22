@@ -383,12 +383,15 @@ namespace {
     Bitboard target;
 
     // Skip generating non-king moves when in double check
-    if (Type != EVASIONS || !more_than_one(pos.checkers() & ~pos.non_sliding_riders()))
+    if (Type != EVASIONS || pos.enable_push() || !more_than_one(pos.checkers() & ~pos.non_sliding_riders()))
     {
         target = Type == EVASIONS     ?  between_bb(ksq, lsb(pos.checkers()))
                : Type == NON_EVASIONS ? ~pos.pieces( Us) ^ (pos.enable_push() ? pos.pieces( Us) : Bitboard(0))
                : Type == CAPTURES     ?  pos.pieces(~Us)
                                       : ~pos.pieces(   ); // QUIETS || QUIET_CHECKS
+        // Pushes are quiet moves onto friendly pieces
+        if (pos.enable_push() && Type == QUIETS)
+            target |= pos.pieces(Us);
 
         //sync_cout << "Evasion target: " << target << sync_endl;
         if (Type == EVASIONS)
@@ -403,7 +406,9 @@ namespace {
                 target = pos.checkers();
             }
             // Banzai: add pieces that could move the king to the target bitboard
-            target |= between_bb(ksq, lsb(pos.attackers_to(ksq, Us))) | ksq;
+            // A push can block a check or move the king from any square
+            if (pos.enable_push())
+                target = AllSquares;
         }
         //sync_cout << "Evasion target after: " << target << sync_endl;
 
@@ -464,8 +469,7 @@ namespace {
     if (pos.count<KING>(Us) && (!Checks || pos.blockers_for_king(~Us) & ksq))
     {
         Bitboard b = (  (pos.attacks_from(Us, KING, ksq) & pos.pieces())
-                      //| (!pos.enable_push() ? (pos.moves_from(Us, KING, ksq) & ~pos.pieces()) : pos.pieces( Us))) & (Type == EVASIONS ?  (pos.enable_push() ? pos.pieces( Us) : ~pos.pieces(Us)) : target);
-                      | (pos.moves_from(Us, KING, ksq) & ~pos.pieces())) & (Type == EVASIONS ?  (pos.enable_push() ? pos.pieces( Us) : ~pos.pieces(Us)) : target);
+                      | (pos.moves_from(Us, KING, ksq) & ~pos.pieces())) & (Type == EVASIONS ? (pos.enable_push() ? AllSquares : ~pos.pieces(Us)) : target);
         while (b)
             moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, ksq, pop_lsb(b));
 

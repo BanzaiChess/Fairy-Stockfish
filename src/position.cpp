@@ -1040,18 +1040,17 @@ bool Position::legal(Move m) const {
   assert(!count<KING>(us) || piece_on(square<KING>(us)) == make_piece(us, KING));
   assert(board_bb() & to);
 
-  bool is_legal_push = false;
-  if (!empty(to) && color_of(piece_on(to)) == us && enable_push()) {
-    if (is_corner(to)) return false;
-    Square push_landing_to = get_push_landing(from, to);
-    if (!is_ok(push_landing_to) || !empty(push_landing_to))
-        return false;
-      
-    if (type_of(piece_on(to)) == KING) {
-        Bitboard occupied = (type_of(m) != DROP ? pieces() ^ from : pieces()) | to;
-        
-        return !(attackers_to(push_landing_to, occupied, ~us, Bitboard(0)) & ~SquareBB[to]);
-    }
+  // Push moves: the only pieces that move are ours, so look at the final occupancy
+  if (is_push(m))
+  {
+      Square landing = get_push_landing(from, to);
+      if (!is_ok(landing) || !empty(landing))
+          return false;
+      if (!count<KING>(us))
+          return true;
+      Square ksq = square<KING>(us);
+      ksq = ksq == from ? to : ksq == to ? landing : ksq;
+      return !attackers_to(ksq, (pieces() ^ from) | to | landing, ~us);
   }
 
   // Illegal checks
@@ -1314,7 +1313,7 @@ bool Position::pseudo_legal(const Move m) const {
 
   // Use a slower but simpler function for uncommon cases
   // yet we skip the legality check of MoveList<LEGAL>().
-  if (type_of(m) != NORMAL || is_gating(m))
+  if (type_of(m) != NORMAL || is_gating(m) || enable_push())
       return checkers() ? MoveList<    EVASIONS>(*this).contains(m)
                         : MoveList<NON_EVASIONS>(*this).contains(m);
 
@@ -1399,7 +1398,7 @@ bool Position::pseudo_legal(const Move m) const {
   // Evasions generator already takes care to avoid some kind of illegal moves
   // and legal() relies on this. We therefore have to take care that the same
   // kind of moves are filtered out here.
-  if (checkers() && !(checkers() & non_sliding_riders()))
+  if (!enable_push() && checkers() && !(checkers() & non_sliding_riders()))
   {
       if (type_of(pc) != KING)
       {
@@ -1436,6 +1435,19 @@ bool Position::gives_check(Move m) const {
   // No check possible without king
   if (!count<KING>(~sideToMove))
       return false;
+
+  // A push moves two of our pieces: check both of them and any discovered line
+  if (is_push(m))
+  {
+      Square landing = get_push_landing(from, to);
+      if (!is_ok(landing) || !empty(landing))
+          return false;
+      Square ksq = square<KING>(~sideToMove);
+      Bitboard after = (pieces() ^ from) | to | landing;
+      return   (attackers_to(ksq, after, sideToMove) & ~(square_bb(from) | to))
+            || (attacks_bb(sideToMove, type_of(moved_piece(m)), to, after) & ksq)
+            || (attacks_bb(sideToMove, type_of(piece_on(to)), landing, after) & ksq);
+  }
 
   Bitboard occupied = (type_of(m) != DROP ? pieces() ^ from : pieces()) | to;
   Bitboard janggiCannons = pieces(JANGGI_CANNON);
@@ -1579,9 +1591,9 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   Square from = from_sq(m);
   Square to = to_sq(m);
   Piece pc = moved_piece(m);
-  bool is_push = enable_push() && !empty(to) &&  (color_of(piece_on(to)) == us);
-  Piece captured = !is_push ? piece_on(type_of(m) == EN_PASSANT ? capture_square(to) : to) : NO_PIECE;
-  Piece pushed = is_push ? piece_on(to) : NO_PIECE;
+  bool pushing = is_push(m);
+  Piece captured = !pushing ? piece_on(type_of(m) == EN_PASSANT ? capture_square(to) : to) : NO_PIECE;
+  Piece pushed = pushing ? piece_on(to) : NO_PIECE;
   if (to == from)
   {
       assert((type_of(m) == PROMOTION && sittuyin_promotion()) || (is_pass(m) && (pass(us) || var->wallOrMove )));
@@ -1814,9 +1826,12 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
           dp.to[0] = to;
       }
 
-      if(is_push) {
+      if (pushing) {
         Square pushed_to = get_push_landing(from, to);
         move_piece(to, pushed_to);
+        k ^= Zobrist::psq[pushed][to] ^ Zobrist::psq[pushed][pushed_to];
+        if (type_of(pushed) == PAWN)
+            st->pawnKey ^= Zobrist::psq[pushed][to] ^ Zobrist::psq[pushed][pushed_to];
         st->pushedPiece = pushed;
         st->pushedTo = pushed_to;
       } else {

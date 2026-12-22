@@ -1439,7 +1439,9 @@ inline const std::string Position::piece_to_partner() const {
 }
 
 inline bool Position::is_push(Move m) const {
-  return !empty(to_sq(m)) && color_of(piece_on(to_sq(m))) == color_of(piece_on(from_sq(m)));
+  // Castling is encoded as "king takes own rook": it is not a push
+  return enable_push() && type_of(m) != CASTLING && type_of(m) != DROP && from_sq(m) != to_sq(m)
+        && !empty(to_sq(m)) && color_of(piece_on(to_sq(m))) == sideToMove;
 }
 
 
