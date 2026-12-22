@@ -1439,7 +1439,7 @@ inline const std::string Position::piece_to_partner() const {
 }
 
 inline bool Position::is_push(Move m) const {
-  return color_of(piece_on(to_sq(m))) == color_of(piece_on(from_sq(m)));
+  return !empty(to_sq(m)) && color_of(piece_on(to_sq(m))) == color_of(piece_on(from_sq(m)));
 }
 
 

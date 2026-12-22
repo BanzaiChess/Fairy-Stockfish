@@ -1360,10 +1360,10 @@ bool Position::pseudo_legal(const Move m) const {
       return false;
 
   // The destination square cannot be occupied by a friendly piece
-  if (color_of(piece_on(to)) == us && !enable_push())
+  if (!empty(to) && color_of(piece_on(to)) == us && !enable_push())
       return false;
 
-  if (color_of(piece_on(to)) == us && enable_push()) {
+  if (!empty(to) && color_of(piece_on(to)) == us && enable_push()) {
       Square push_landing_to = get_push_landing(from, to);
       //sync_cout << "checking if push move is pseudo-legal" << sync_endl;
       if (!is_ok(push_landing_to) || !empty(push_landing_to))
@@ -2264,9 +2264,7 @@ void Position::undo_move(Move m) {
       }
 
       if (st->pushedPiece) {
-          Square capsq = st->pushedTo;
-          assert(piece_on(capsq) != NO_PIECE);
-          put_piece(st->pushedPiece, capsq, false, NO_PIECE); // Restore the pushed piece
+          move_piece(st->pushedTo, to); // Restore the pushed piece
       }
   }
 

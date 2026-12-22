@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <algorithm>
+#include <iterator>
 
 #if defined(_MSC_VER)
 // Disable some silly and noisy warning from MSVC compiler
