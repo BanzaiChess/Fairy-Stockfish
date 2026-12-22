@@ -1444,12 +1444,27 @@ inline bool Position::is_push(Move m) const {
 
 
 inline Square Position::get_push_landing(const Square from, const Square to) const {
-  Direction push_direction = get_push_direction(from, to);
-  if (is_diagonal(push_direction) && is_on_border(to)) {
-    Direction bounce_direction = get_bounce_direction(push_direction, to);
-    return to + bounce_direction;
+  // Corner pieces can never be pushed
+  if ((file_of(to) == FILE_A || file_of(to) == max_file()) && (rank_of(to) == RANK_1 || rank_of(to) == max_rank()))
+      return SQ_NONE;
+
+  // One step along each axis in the direction of the move (knights push diagonally)
+  int df = (file_of(to) > file_of(from)) - (file_of(to) < file_of(from));
+  int dr = (rank_of(to) > rank_of(from)) - (rank_of(to) < rank_of(from));
+  int f = file_of(to) + df;
+  int r = rank_of(to) + dr;
+
+  // Only diagonal pushes bounce off the edge
+  if (df && dr)
+  {
+      if (f < FILE_A || f > max_file()) f = file_of(to) - df;
+      if (r < RANK_1 || r > max_rank()) r = rank_of(to) - dr;
   }
-  return to + push_direction;
+
+  if (f < FILE_A || f > max_file() || r < RANK_1 || r > max_rank())
+      return SQ_NONE;
+
+  return make_square(File(f), Rank(r));
 }
 
 
