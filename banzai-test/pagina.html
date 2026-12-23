@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Banco di prova Banzai</title>
+<meta name="claude:search" content="Scacchiera interattiva per provare la variante Banzai chess con la regola della spinta. Si muovono i pezzi, si annullano le mosse e un registro segnala errori del motore.">
+<style>:root{--bg:#eef1ee;--fg:#17251f;--l:#d9dfd2;--d:#6f8f7c;--hi:#e0a100;--bad:#b3261e;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121a17;--fg:#e4ece6;--l:#aebbaa;--d:#4d6b59;--bad:#ff8a80}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;max-width:520px;margin-inline:auto}h1{font-size:1.4rem;margin:0 0 8px}
+#b{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));aspect-ratio:1;width:100%}#b button{border:0;padding:0;font-size:min(9vw,44px);line-height:1;background:var(--l);color:#111;min-width:0;min-height:0;overflow:hidden}
+#b button.d{background:var(--d)}#b button.s{outline:4px solid var(--hi);outline-offset:-4px}#b button.t{box-shadow:inset 0 0 0 5px var(--hi)}#b .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+.c{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.c button,input{font:inherit;padding:6px 10px}input{flex:1;min-width:0}#log div{border-top:1px solid #8886;padding:4px 0;overflow-wrap:anywhere}.e{color:var(--bad);font-weight:600}</style>
+<h1>Banco di prova Banzai</h1><p>Motore compilato dal commit <code>__COMMIT__</code></p><p id="st">Carico il motore…</p><div id="b"></div>
+<div class="c" id="pr"></div>
+<div class="c"><button id="u">Annulla con il motore</button><button id="r">Ricomincia</button><button id="v">Verifica il motore</button></div>
+<div class="c"><input id="f" aria-label="Posizione FEN" placeholder="Incolla una posizione FEN"><button id="l">Carica</button></div><div class="c" id="p"><button data-f="7k/4P3/8/8/8/8/8/4R2K w - - 0 1">Spinta a promozione</button><button data-f="7k/4P3/4P3/8/8/8/8/K7 w - - 0 1">Pedone che spinge pedone</button><button data-f="8/4P2k/8/8/8/8/8/K7 w - - 0 1">Promozione normale</button></div><div id="log"></div>
+<script>
+/*FFISH*/
+</script><script>
+const INI="[Banzai:chess]\nstartFen = rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\nenablePush = true\n#pushpromotion = true\ndoubleStepRegionWhite = *1 *2\ndoubleStepRegionBlack = *7 *8\n\n# pawns with extra sideways and backwards movement\n# example for defining a custom pawn type\n# resetting the original \"p\" piece with \"pawn = -\" is optional as already done implicitly\n";let F,B,start='',hist=[],sel=null,dead=false;const $=i=>document.getElementById(i),G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+function log(t,e){const d=document.createElement('div');d.textContent=t;if(e)d.className='e';$('log').prepend(d)}
+function mk(){const b=new F.Board('Banzai');if(start)b.setFen(start);return b}
+async function boot(){dead=true;F=await Ffish({print:()=>{},printErr:t=>log(t,1)});F.loadVariantConfig(INI);B=mk();for(const m of hist)B.push(m);dead=false;draw()}
+async function crash(x){log('Il motore si è bloccato: '+(x.message||x)+'. Mosse: '+(hist.join(' ')||'nessuna'),1);if(hist.length)hist.pop();else start='';sel=null;try{await boot();log('Motore riavviato.')}catch(y){$('st').textContent='La posizione non si può ricaricare. Ricarica la pagina.'}}
+const sq=(x,y)=>'abcdefgh'[x]+(8-y);
+function draw(){try{const fen=B.fen(),rows=fen.split(' ')[0].split('[')[0].split('/'),legal=B.legalMoves().split(' ').filter(Boolean);$('b').textContent='';
+rows.forEach((r,y)=>{const a=[];for(const c of r.replace(/~/g,''))if(c>='1'&&c<='8')for(let i=0;i<+c;i++)a.push('');else a.push(c);
+a.forEach((p,x)=>{const s=sq(x,y),e=document.createElement('button');e.textContent=p?G[p.toLowerCase()]+'\uFE0E':'';e.setAttribute('aria-label',s+' '+p);
+if((x+y)%2)e.classList.add('d');if(p&&p==p.toUpperCase())e.classList.add('w');if(sel==s)e.classList.add('s');if(sel&&legal.some(m=>m.startsWith(sel+s)))e.classList.add('t');
+e.onclick=()=>click(s,legal);$('b').append(e)})});
+$('st').textContent=(B.turn()?'Muove il Bianco':'Muove il Nero')+(B.isCheck()?', sotto scacco':'')+'. Mosse legali: '+legal.length}catch(x){crash(x)}}
+function click(s,legal){if(dead)return;const opts=sel?legal.filter(m=>m.startsWith(sel+s)&&(m.length==sel.length+s.length||/[qrbn]$/.test(m))):[];$('pr').textContent='';
+if(opts.length>1){$('pr').textContent='Promuovi a: ';for(const m of opts){const e=document.createElement('button');e.textContent={q:'Donna',r:'Torre',b:'Alfiere',n:'Cavallo'}[m.slice(-1)];e.onclick=()=>{$('pr').textContent='';sel=null;play(m)};$('pr').append(e)}return}
+const c=opts[0];
+if(!c){sel=legal.some(m=>m.startsWith(s))?s:null;return draw()}sel=null;play(c)}
+function play(c){hist.push(c);
+try{const t=mk();for(const m of hist.slice(0,-1))t.push(m);const a=t.fen();t.push(c);t.pop();const z=t.fen();t.delete();B.push(c);log(c+(a==z?'':': annullamento errato. Prima '+a+', dopo '+z),a!=z);draw()}catch(x){crash(x)}}
+$('u').onclick=()=>{$('pr').textContent='';if(dead||!hist.length)return;try{B.pop();const m=hist.pop();sel=null;log('Annullata '+m+'. FEN: '+B.fen());draw()}catch(x){crash(x)}};
+$('r').onclick=()=>{$('pr').textContent='';hist=[];start='';sel=null;$('log').textContent='';boot()};
+$('l').onclick=()=>{$('pr').textContent='';const v=$('f').value.trim();if(!v)return;start=v;hist=[];sel=null;boot().catch(crash)};
+for(const q of $('p').children||[])q.onclick=()=>{$('f').value=q.getAttribute('data-f');$('l').onclick()};
+
+const T=[['Iniziale','rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',[34,1156,40852]],['Spinta a promozione','7k/4P3/8/8/8/8/8/4R2K w - - 0 1',[21,51,1145]],['Pedone che spinge pedone','7k/4P3/4P3/8/8/8/8/K7 w - - 0 1',[10,25,298]],['Promozione normale','8/4P2k/8/8/8/8/8/K7 w - - 0 1',[7,28,317]]];
+function perft(b,d){const m=b.legalMoves().split(' ').filter(Boolean);if(d==1)return m.length;let n=0;for(const x of m){b.push(x);n+=perft(b,d-1);b.pop()}return n}
+$('v').onclick=()=>{if(dead)return;log('Verifica in corso…');setTimeout(()=>{let bad=0;try{for(const [n,f,att] of T){const b=new F.Board('Banzai');b.setFen(f);const r=att.map((x,i)=>perft(b,i+1));const ok=r.join()==att.join();if(!ok)bad++;log(n+': '+r.join(', ')+(ok?' (corretto)':' (atteso '+att.join(', ')+')'),!ok);b.delete()}log(bad?'Verifica fallita.':'Verifica superata.',bad)}catch(x){log('Errore durante la verifica: '+(x.message||x),1)}},50)};
+boot().catch(x=>$('st').textContent='Il motore non si avvia: '+x.message);
+</script>
