@@ -26,9 +26,9 @@ SRCS = ffishjs.cpp benchmark.cpp bitbase.cpp bitboard.cpp endgame.cpp evaluate.c
 CXX=emcc
 CXXFLAGS += --bind -DNNUE_EMBEDDING_OFF -DNO_THREADS -std=c++17 -Wall
 
-largeboards = no 
-all = no 
-optimize = no 
+largeboards = yes 
+all = yes 
+optimize = yes 
 debug = no
 es6 = yes
 
@@ -36,7 +36,7 @@ es6 = yes
 ifeq ($(debug),no)
 	CXXFLAGS += -DNDEBUG -s ASSERTIONS=0 -s SAFE_HEAP=0
 else
-	CXXFLAGS += -g -s ASSERTIONS=0 -s SAFE_HEAP=1
+	CXXFLAGS += -g -s ASSERTIONS=1 -s SAFE_HEAP=1
 endif
 
 ### Optimization

@@ -602,7 +602,7 @@ class Game
 {
 private:
   std::unordered_map<std::string, std::string> header;
-  Board *board;
+  std::unique_ptr<Board> board;
   std::string variant = "chess";
   std::string fen = ""; // start pos
   bool is960 = false;
@@ -703,7 +703,7 @@ Game read_game_pgn(std::string pgn)
         if (it != game.header.end())
           game.fen = it->second;
 
-        game.board = new Board(game.variant, game.fen, game.is960);
+        game.board = std::make_unique<Board>(game.variant, game.fen, game.is960);
         game.parsedGame = true;
       }
 
