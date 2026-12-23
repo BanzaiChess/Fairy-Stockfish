@@ -1046,6 +1046,10 @@ bool Position::legal(Move m) const {
       Square landing = get_push_landing(from, to);
       if (!is_ok(landing) || !empty(landing))
           return false;
+      // The move carries a promotion piece exactly when the pushed pawn promotes (never a queen)
+      if (is_push_promotion(m) ? type_of(m) != PROMOTION || promotion_type(m) == QUEEN
+                               : type_of(m) == PROMOTION)
+          return false;
       if (!count<KING>(us))
           return true;
       Square ksq = square<KING>(us);
@@ -1446,7 +1450,7 @@ bool Position::gives_check(Move m) const {
       Bitboard after = (pieces() ^ from) | to | landing;
       return   (attackers_to(ksq, after, sideToMove) & ~(square_bb(from) | to))
             || (attacks_bb(sideToMove, type_of(moved_piece(m)), to, after) & ksq)
-            || (attacks_bb(sideToMove, type_of(piece_on(to)), landing, after) & ksq);
+            || (attacks_bb(sideToMove, is_push_promotion(m) ? promotion_type(m) : type_of(piece_on(to)), landing, after) & ksq);
   }
 
   Bitboard occupied = (type_of(m) != DROP ? pieces() ^ from : pieces()) | to;
@@ -1592,6 +1596,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   Square to = to_sq(m);
   Piece pc = moved_piece(m);
   bool pushing = is_push(m);
+  bool pushPromotion = is_push_promotion(m);
   Piece captured = !pushing ? piece_on(type_of(m) == EN_PASSANT ? capture_square(to) : to) : NO_PIECE;
   Piece pushed = pushing ? piece_on(to) : NO_PIECE;
   if (to == from)
@@ -1705,7 +1710,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       // Reset rule 50 draw counter for irreversible moves
       // - irreversible pawn/piece promotions
       // - irreversible pawn moves
-      if (    type_of(m) == PROMOTION
+      if (    (type_of(m) == PROMOTION && !pushPromotion)
           || (type_of(m) == PIECE_PROMOTION && !piece_demotion())
           || (    (var->nMoveRuleTypes[us] & type_of(pc))
               && !(PseudoMoves[0][us][type_of(pc)][to] & from)))
@@ -1832,6 +1837,18 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
         k ^= Zobrist::psq[pushed][to] ^ Zobrist::psq[pushed][pushed_to];
         if (type_of(pushed) == PAWN)
             st->pawnKey ^= Zobrist::psq[pushed][to] ^ Zobrist::psq[pushed][pushed_to];
+        if (pushPromotion)
+        {
+            Piece promotion = make_piece(us, promotion_type(m));
+            remove_piece(pushed_to);
+            put_piece(promotion, pushed_to);
+            k ^= Zobrist::psq[pushed][pushed_to] ^ Zobrist::psq[promotion][pushed_to];
+            st->pawnKey ^= Zobrist::psq[pushed][pushed_to];
+            st->materialKey ^=  Zobrist::psq[promotion][pieceCount[promotion]-1]
+                              ^ Zobrist::psq[pushed][pieceCount[pushed]];
+            st->nonPawnMaterial[us] += PieceValue[MG][promotion];
+            st->rule50 = 0;
+        }
         st->pushedPiece = pushed;
         st->pushedTo = pushed_to;
       } else {
@@ -1844,7 +1861,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   // If the moving piece is a pawn do some special extra work
   if (type_of(pc) == PAWN)
   {
-      if (type_of(m) == PROMOTION || type_of(m) == PIECE_PROMOTION)
+      if (!pushPromotion && (type_of(m) == PROMOTION || type_of(m) == PIECE_PROMOTION))
       {
           Piece promotion = make_piece(us, type_of(m) == PROMOTION ? promotion_type(m) : promoted_piece_type(PAWN));
 
@@ -1902,7 +1919,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       // Update pawn hash key
       st->pawnKey ^= (type_of(m) != DROP ? Zobrist::psq[pc][from] : 0) ^ Zobrist::psq[pc][to];
   }
-  else if (type_of(m) == PROMOTION || type_of(m) == PIECE_PROMOTION)
+  else if (!pushPromotion && (type_of(m) == PROMOTION || type_of(m) == PIECE_PROMOTION))
   {
       Piece promotion = make_piece(us, type_of(m) == PROMOTION ? promotion_type(m) : promoted_piece_type(type_of(pc)));
 
@@ -2220,7 +2237,9 @@ void Position::undo_move(Move m) {
       st->gatesBB[us] |= gating_square(m);
   }
 
-  if (type_of(m) == PROMOTION)
+  bool pushPromotion = type_of(m) == PROMOTION && st->pushedPiece != NO_PIECE;
+
+  if (type_of(m) == PROMOTION && !pushPromotion)
   {
       assert((promotion_zone(us) & to) || sittuyin_promotion());
       assert(type_of(pc) == promotion_type(m));
@@ -2279,6 +2298,11 @@ void Position::undo_move(Move m) {
       }
 
       if (st->pushedPiece) {
+          if (pushPromotion)
+          {
+              remove_piece(st->pushedTo);
+              put_piece(st->pushedPiece, st->pushedTo);
+          }
           move_piece(st->pushedTo, to); // Restore the pushed piece
       }
   }

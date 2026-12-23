@@ -287,6 +287,7 @@ public:
   Piece moved_piece(Move m) const;
   Piece captured_piece() const;
   const std::string piece_to_partner() const;
+  bool is_push_promotion(Move m) const;
   bool is_push(Move m) const;
   Square get_push_landing(const Square from, const Square to) const;
   Direction get_push_direction(const Square from, const Square to) const;
@@ -1400,6 +1401,14 @@ inline bool Position::is_promoted(Square s) const {
 
 inline bool Position::is_chess960() const {
   return chess960;
+}
+
+// True if the move pushes a friendly pawn onto a promotion square
+inline bool Position::is_push_promotion(Move m) const {
+  if (!is_push(m) || type_of(piece_on(to_sq(m))) != PAWN)
+      return false;
+  Square landing = get_push_landing(from_sq(m), to_sq(m));
+  return is_ok(landing) && (promotion_zone(sideToMove) & landing);
 }
 
 inline bool Position::capture_or_promotion(Move m) const {

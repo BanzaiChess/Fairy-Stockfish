@@ -64,6 +64,18 @@ namespace {
         return moveList;
     }
 
+    // A pawn pushed to promotion must underpromote: one move for each choice
+    if (T == NORMAL && pos.enable_push() && from != to && (pos.pieces(us, PAWN) & to))
+    {
+        Square landing = pos.get_push_landing(from, to);
+        if (is_ok(landing) && (pos.promotion_zone(us) & landing))
+        {
+            for (PieceSet ps = pos.promotion_piece_types(us) & ~piece_set(QUEEN); ps;)
+                *moveList++ = make<PROMOTION>(from, to, pop_msb(ps));
+            return moveList;
+        }
+    }
+
     *moveList++ = make<T>(from, to, pt);
 
     // Gating moves
@@ -150,13 +162,15 @@ namespace {
     const Bitboard pawns      = pos.pieces(Us, PAWN);
     const Bitboard movable    = pos.board_bb(Us, PAWN) & ~pos.pieces() ^ (pos.enable_push() ? pos.pieces(Us): Bitboard(0));
     const Bitboard capturable = pos.board_bb(Us, PAWN) &  pos.pieces(Them);
+    // Squares a pawn can pass through: only empty ones, even when it can push
+    const Bitboard passable   = pos.board_bb(Us, PAWN) & ~pos.pieces();
 
     target = Type == EVASIONS ? target : AllSquares;
 
     // Define single and double push, left and right capture, as well as respective promotion moves
     Bitboard b1 = shift<Up>(pawns) & movable & target;
-    Bitboard b2 = shift<Up>(shift<Up>(pawns & doubleStepRegion) & movable) & movable & target;
-    Bitboard b3 = shift<Up>(shift<Up>(shift<Up>(pawns & tripleStepRegion) & movable) & movable) & movable & target;
+    Bitboard b2 = shift<Up>(shift<Up>(pawns & doubleStepRegion) & passable) & movable & target;
+    Bitboard b3 = shift<Up>(shift<Up>(shift<Up>(pawns & tripleStepRegion) & passable) & passable) & movable & target;
     Bitboard brc = shift<UpRight>(pawns) & capturable & target;
     Bitboard blc = shift<UpLeft >(pawns) & capturable & target;
 
