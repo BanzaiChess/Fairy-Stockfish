@@ -119,6 +119,7 @@ struct Variant {
     bool          passOnStalemate[COLOR_NB]    = {false, false};
     bool          makpongRule                  = false;
     bool enablePush = false;  // Banzai: push rule
+    bool chainPush = false;  // Zero Gravity: a push moves a whole chain of friendly pieces
     bool          flyingGeneral                = false;
     Rank          soldierPromotionRank         = RANK_1;
     EnclosingRule flipEnclosedPieces           = NO_ENCLOSING;

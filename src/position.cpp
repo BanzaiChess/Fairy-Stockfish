@@ -1211,18 +1211,27 @@ bool Position::legal(Move m) const {
   // Push moves: the only pieces that move are ours, so look at the final occupancy
   if (is_push(m))
   {
-      Square landing = get_push_landing(from, to);
-      if (!is_ok(landing) || !empty(landing))
+      Square path[33];
+      int    n = push_chain(from, to, path);
+      if (!n)
           return false;
-      // The move carries a promotion piece exactly when the pushed pawn promotes (never a queen)
-      if (is_push_promotion(m) ? type_of(m) != PROMOTION || promotion_type(m) == QUEEN
-                               : type_of(m) == PROMOTION)
+      // The move carries a promotion piece exactly when a pushed pawn promotes (never a queen)
+      if (chain_promotes(us, path, n) ? type_of(m) != PROMOTION || promotion_type(m) == QUEEN
+                                      : type_of(m) == PROMOTION)
           return false;
       if (!count<KING>(us))
           return true;
       Square ksq = square<KING>(us);
-      ksq = ksq == from ? to : ksq == to ? landing : ksq;
-      return !attackers_to(ksq, (pieces() ^ from) | to | landing, ~us);
+      if (ksq == from)
+          ksq = to;
+      else
+          for (int i = 0; i < n; ++i)
+              if (path[i] == ksq)
+              {
+                  ksq = path[i + 1];
+                  break;
+              }
+      return !attackers_to(ksq, (pieces() ^ from) | to | path[n], ~us);
   }
 
     // Illegal checks
@@ -1642,17 +1651,30 @@ bool Position::gives_check(Move m) const {
     if (!count<KING>(~sideToMove))
         return false;
 
-  // A push moves two of our pieces: check both of them and any discovered line
+  // A push moves several of our pieces: check all of them and any discovered line
   if (is_push(m))
   {
-      Square landing = get_push_landing(from, to);
-      if (!is_ok(landing) || !empty(landing))
+      Square path[33];
+      int    n = push_chain(from, to, path);
+      if (!n)
           return false;
-      Square ksq = square<KING>(~sideToMove);
-      Bitboard after = (pieces() ^ from) | to | landing;
-      return   (attackers_to(ksq, after, sideToMove) & ~(square_bb(from) | to))
-            || (attacks_bb(sideToMove, type_of(moved_piece(m)), to, after) & ksq)
-            || (attacks_bb(sideToMove, is_push_promotion(m) ? promotion_type(m) : type_of(piece_on(to)), landing, after) & ksq);
+      Square   ksq   = square<KING>(~sideToMove);
+      Bitboard after = (pieces() ^ from) | to | path[n];
+      Bitboard moved = square_bb(from);
+      for (int i = 0; i < n; ++i)
+          moved |= path[i];
+      if ((attackers_to(ksq, after, sideToMove) & ~moved)
+          || (attacks_bb(sideToMove, type_of(moved_piece(m)), to, after) & ksq))
+          return true;
+      for (int i = 0; i < n; ++i)
+      {
+          PieceType pt = type_of(piece_on(path[i]));
+          if (pt == PAWN && (promotion_zone(sideToMove) & path[i + 1]))
+              pt = promotion_type(m);
+          if (attacks_bb(sideToMove, pt, path[i + 1], after) & ksq)
+              return true;
+      }
+      return false;
   }
 
     Bitboard occupied      = (type_of(m) != DROP ? pieces() ^ from : pieces()) | to;
@@ -1829,7 +1851,8 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
     bool   pushing       = is_push(m);
     bool   pushPromotion = is_push_promotion(m);
     Piece  captured = !pushing ? piece_on(type_of(m) == EN_PASSANT ? capture_square(to) : to) : NO_PIECE;
-    Piece  pushed   = pushing ? piece_on(to) : NO_PIECE;
+    Square pushPath[33];
+    int    pushCount = pushing ? push_chain(from, to, pushPath) : 0;
     if (to == from)
     {
         assert((type_of(m) == PROMOTION && sittuyin_promotion())
@@ -1962,12 +1985,17 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
     while (st->epSquares)
         k ^= Zobrist::enpassant[file_of(pop_lsb(st->epSquares))];
 
+    // A pushed king or rook has moved too
+    int chainRights = 0;
+    for (int i = 0; i < pushCount; ++i)
+        chainRights |= castlingRightsMask[pushPath[i]];
+
     // Update castling rights if needed
     if (type_of(m) != DROP && !is_pass(m) && st->castlingRights
-        && (castlingRightsMask[from] | castlingRightsMask[to]))
+        && (castlingRightsMask[from] | castlingRightsMask[to] | chainRights))
     {
         k ^= Zobrist::castling[st->castlingRights];
-        st->castlingRights &= ~(castlingRightsMask[from] | castlingRightsMask[to]);
+        st->castlingRights &= ~(castlingRightsMask[from] | castlingRightsMask[to] | chainRights);
 
         // Remove castling rights from opponent on the same side if oppositeCastling
         if ((var->oppositeCastling) && (type_of(m) == CASTLING))
@@ -2081,31 +2109,46 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
             dp.to[0]    = to;
         }
 
-      if (pushing) {
-        Square pushed_to = get_push_landing(from, to);
-        move_piece(to, pushed_to);
-        k ^= Zobrist::psq[pushed][to] ^ Zobrist::psq[pushed][pushed_to];
-        if (type_of(pushed) == PAWN)
-            st->pawnKey ^= Zobrist::psq[pushed][to] ^ Zobrist::psq[pushed][pushed_to];
-        if (pushPromotion)
-        {
-            Piece promotion = make_piece(us, promotion_type(m));
-            remove_piece(pushed_to);
-            put_piece(promotion, pushed_to);
-            k ^= Zobrist::psq[pushed][pushed_to] ^ Zobrist::psq[promotion][pushed_to];
-            st->pawnKey ^= Zobrist::psq[pushed][pushed_to];
-            st->materialKey ^=  Zobrist::psq[promotion][pieceCount[promotion]-1]
-                              ^ Zobrist::psq[pushed][pieceCount[pushed]];
-            st->nonPawnMaterial[us] += PieceValue[MG][promotion];
-            st->rule50 = 0;
-        }
-        st->pushedPiece = pushed;
-        st->pushedTo = pushed_to;
-      } else {
-        st->pushedPiece = NO_PIECE;
-        st->pushedTo = SQ_NONE;
+      // Lift the whole chain before anything moves: it may end on the square being left
+      Piece chain[32];
+      st->pushCount = pushCount;
+      for (int i = 0; i < pushCount; ++i)
+      {
+          st->pushPath[i] = pushPath[i];
+          chain[i] = st->pushedPieces[i] = piece_on(pushPath[i]);
       }
+      if (pushCount)
+          st->pushPath[pushCount] = pushPath[pushCount];
+      for (int i = 0; i < pushCount; ++i)
+          remove_piece(pushPath[i]);
+
         move_piece(from, to);
+
+      for (int i = 0; i < pushCount; ++i)
+      {
+          Piece p = chain[i];
+          put_piece(p, pushPath[i + 1]);
+          k ^= Zobrist::psq[p][pushPath[i]] ^ Zobrist::psq[p][pushPath[i + 1]];
+          if (type_of(p) == PAWN)
+              st->pawnKey ^= Zobrist::psq[p][pushPath[i]] ^ Zobrist::psq[p][pushPath[i + 1]];
+      }
+      // Promote only once every piece is back, so that the piece counts are right
+      for (int i = 0; pushPromotion && i < pushCount; ++i)
+      {
+          Piece  p    = chain[i];
+          Square dest = pushPath[i + 1];
+          if (type_of(p) != PAWN || !(promotion_zone(us) & dest))
+              continue;
+          Piece promotion = make_piece(us, promotion_type(m));
+          remove_piece(dest);
+          put_piece(promotion, dest);
+          k ^= Zobrist::psq[p][dest] ^ Zobrist::psq[promotion][dest];
+          st->pawnKey ^= Zobrist::psq[p][dest];
+          st->materialKey ^= Zobrist::psq[promotion][pieceCount[promotion] - 1]
+                            ^ Zobrist::psq[p][pieceCount[p]];
+          st->nonPawnMaterial[us] += PieceValue[MG][promotion];
+          st->rule50 = 0;
+      }
     }
 
     // If the moving piece is a pawn do some special extra work
@@ -2517,7 +2560,7 @@ void Position::undo_move(Move m) {
         st->gatesBB[us] |= gating_square(m);
     }
 
-    bool pushPromotion = type_of(m) == PROMOTION && st->pushedPiece != NO_PIECE;
+    bool pushPromotion = type_of(m) == PROMOTION && st->pushCount > 0;
 
     if (type_of(m) == PROMOTION && !pushPromotion)
     {
@@ -2552,6 +2595,10 @@ void Position::undo_move(Move m) {
     }
     else
     {
+        // Lift the pushed pieces first: one of them may stand on the source square
+        for (int n = 0; n < st->pushCount; ++n)
+            remove_piece(st->pushPath[n + 1]);
+
         if (type_of(m) == DROP)
             undrop_piece(make_piece(us, in_hand_piece_type(m)), to);  // Remove the dropped piece
         else
@@ -2581,14 +2628,8 @@ void Position::undo_move(Move m) {
                     : ~st->capturedPiece);
         }
 
-      if (st->pushedPiece) {
-          if (pushPromotion)
-          {
-              remove_piece(st->pushedTo);
-              put_piece(st->pushedPiece, st->pushedTo);
-          }
-          move_piece(st->pushedTo, to); // Restore the pushed piece
-      }
+        for (int n = 0; n < st->pushCount; ++n)
+            put_piece(st->pushedPieces[n], st->pushPath[n]);  // Restore the pushed pieces
     }
 
     if (flip_enclosed_pieces())

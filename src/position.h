@@ -69,8 +69,10 @@ struct StateInfo {
     Bitboard   pinners[COLOR_NB];
     Bitboard   checkSquares[PIECE_TYPE_NB];
     Piece      capturedPiece;
-    Piece      pushedPiece;  // Banzai: pushed piece, if any
-    Square     pushedTo;     // Banzai: where it landed
+    // Banzai / Zero Gravity: pieces on pushPath[0..pushCount-1] each move to the next square
+    int        pushCount;
+    Square     pushPath[33];
+    Piece      pushedPieces[32];
     Square     captureSquare;  // when != to_sq, e.g., en passant
     Piece      promotionPawn;
     Bitboard   nonSlidingRiders;
@@ -208,6 +210,8 @@ class Position {
     Bitboard           promoted_soldiers(Color c) const;
     bool               makpong() const;
     bool enable_push() const;  // Banzai
+    int  push_chain(Square from, Square to, Square* path) const;
+    bool chain_promotes(Color c, const Square* path, int n) const;
     EnclosingRule      flip_enclosed_pieces() const;
     // winning conditions
     int                           n_move_rule() const;
@@ -300,7 +304,6 @@ class Position {
     bool              virtual_drop(Move m) const;
     bool is_push_promotion(Move m) const;
     bool is_push(Move m) const;
-    Square get_push_landing(Square from, Square to) const;
     bool              capture(Move m) const;
     bool              capture_or_promotion(Move m) const;
     Square            capture_square(Square to) const;
@@ -1424,10 +1427,11 @@ inline bool Position::is_promoted(Square s) const { return promotedPieces & s; }
 inline bool Position::is_chess960() const { return chess960; }
 
 inline bool Position::is_push_promotion(Move m) const {
-  if (!is_push(m) || type_of(piece_on(to_sq(m))) != PAWN)
+  if (!is_push(m))
       return false;
-  Square landing = get_push_landing(from_sq(m), to_sq(m));
-  return is_ok(landing) && (promotion_zone(sideToMove) & landing);
+  Square path[33];
+  int n = push_chain(from_sq(m), to_sq(m), path);
+  return chain_promotes(sideToMove, path, n);
 }
 
 inline bool Position::is_push(Move m) const {
@@ -1437,28 +1441,55 @@ inline bool Position::is_push(Move m) const {
 }
 
 
-inline Square Position::get_push_landing(const Square from, const Square to) const {
-  // Corner pieces can never be pushed
-  if ((file_of(to) == FILE_A || file_of(to) == max_file()) && (rank_of(to) == RANK_1 || rank_of(to) == max_rank()))
-      return SQ_NONE;
-
+// Fills path with the squares of the pushed pieces followed by the empty square that
+// ends the chain. Returns the number of pushed pieces, or 0 if the push is impossible.
+inline int Position::push_chain(Square from, Square to, Square* path) const {
   // One step along each axis in the direction of the move (knights push diagonally)
   int df = (file_of(to) > file_of(from)) - (file_of(to) < file_of(from));
   int dr = (rank_of(to) > rank_of(from)) - (rank_of(to) < rank_of(from));
-  int f = file_of(to) + df;
-  int r = rank_of(to) + dr;
+  Bitboard visited = square_bb(to);
+  Square cur = to;
+  path[0] = to;
 
-  // Only diagonal pushes bounce off the edge
-  if (df && dr)
+  for (int n = 1; n <= 32; ++n)
   {
-      if (f < FILE_A || f > max_file()) f = file_of(to) - df;
-      if (r < RANK_1 || r > max_rank()) r = rank_of(to) - dr;
+      int f = file_of(cur), r = rank_of(cur);
+
+      // Corner pieces can never be pushed
+      if ((f == FILE_A || f == max_file()) && (r == RANK_1 || r == max_rank()))
+          return 0;
+
+      // Only diagonal pushes bounce off the edge, and the chain goes on in the new direction
+      if (df && dr)
+      {
+          if (f + df < FILE_A || f + df > max_file()) df = -df;
+          if (r + dr < RANK_1 || r + dr > max_rank()) dr = -dr;
+      }
+      f += df;
+      r += dr;
+      if (f < FILE_A || f > max_file() || r < RANK_1 || r > max_rank())
+          return 0;
+
+      cur = make_square(File(f), Rank(r));
+      if (visited & cur)  // A chain cannot run into itself
+          return 0;
+      path[n] = cur;
+
+      // The square left by the moving piece counts as empty
+      if (cur == from || empty(cur))
+          return n;
+      if (!var->chainPush || color_of(piece_on(cur)) != color_of(piece_on(to)))
+          return 0;
+      visited |= cur;
   }
+  return 0;
+}
 
-  if (f < FILE_A || f > max_file() || r < RANK_1 || r > max_rank())
-      return SQ_NONE;
-
-  return make_square(File(f), Rank(r));
+inline bool Position::chain_promotes(Color c, const Square* path, int n) const {
+  for (int i = 0; i < n; ++i)
+      if (type_of(piece_on(path[i])) == PAWN && (promotion_zone(c) & path[i + 1]))
+          return true;
+  return false;
 }
 
 

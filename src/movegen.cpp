@@ -74,10 +74,10 @@ ExtMove* make_move_and_gating(const Position& pos,
     }
 
     // A pawn pushed to promotion must underpromote: one move for each choice
-    if (T == NORMAL && pos.enable_push() && from != to && (pos.pieces(us, PAWN) & to))
+    if (T == NORMAL && pos.enable_push() && from != to && (pos.pieces(us) & to))
     {
-        Square landing = pos.get_push_landing(from, to);
-        if (is_ok(landing) && (pos.promotion_zone(us) & landing))
+        Square path[33];
+        if (pos.chain_promotes(us, path, pos.push_chain(from, to, path)))
         {
             for (PieceSet ps = pos.promotion_piece_types(us) & ~piece_set(QUEEN); ps;)
                 *moveList++ = make<PROMOTION>(from, to, pop_msb(ps));
