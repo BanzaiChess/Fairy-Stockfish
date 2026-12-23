@@ -69,6 +69,8 @@ struct StateInfo {
     Bitboard   pinners[COLOR_NB];
     Bitboard   checkSquares[PIECE_TYPE_NB];
     Piece      capturedPiece;
+    Piece      pushedPiece;  // Banzai: pushed piece, if any
+    Square     pushedTo;     // Banzai: where it landed
     Square     captureSquare;  // when != to_sq, e.g., en passant
     Piece      promotionPawn;
     Bitboard   nonSlidingRiders;
@@ -205,6 +207,7 @@ class Position {
     bool               pass_on_stalemate(Color c) const;
     Bitboard           promoted_soldiers(Color c) const;
     bool               makpong() const;
+    bool enable_push() const;  // Banzai
     EnclosingRule      flip_enclosed_pieces() const;
     // winning conditions
     int                           n_move_rule() const;
@@ -295,6 +298,9 @@ class Position {
     bool              legal(Move m) const;
     bool              pseudo_legal(const Move m) const;
     bool              virtual_drop(Move m) const;
+    bool is_push_promotion(Move m) const;
+    bool is_push(Move m) const;
+    Square get_push_landing(Square from, Square to) const;
     bool              capture(Move m) const;
     bool              capture_or_promotion(Move m) const;
     Square            capture_square(Square to) const;
@@ -913,6 +919,11 @@ inline Bitboard Position::promoted_soldiers(Color c) const {
     return pieces(c, SOLDIER) & zone_bb(c, var->soldierPromotionRank, max_rank());
 }
 
+inline bool Position::enable_push() const {  // Banzai
+    assert(var != nullptr);
+    return var->enablePush;
+}
+
 inline bool Position::makpong() const {
     assert(var != nullptr);
     return var->makpongRule;
@@ -1411,6 +1422,45 @@ inline bool Position::opposite_bishops() const {
 inline bool Position::is_promoted(Square s) const { return promotedPieces & s; }
 
 inline bool Position::is_chess960() const { return chess960; }
+
+inline bool Position::is_push_promotion(Move m) const {
+  if (!is_push(m) || type_of(piece_on(to_sq(m))) != PAWN)
+      return false;
+  Square landing = get_push_landing(from_sq(m), to_sq(m));
+  return is_ok(landing) && (promotion_zone(sideToMove) & landing);
+}
+
+inline bool Position::is_push(Move m) const {
+  // Castling is encoded as "king takes own rook": it is not a push
+  return enable_push() && type_of(m) != CASTLING && type_of(m) != DROP && from_sq(m) != to_sq(m)
+        && !empty(to_sq(m)) && color_of(piece_on(to_sq(m))) == sideToMove;
+}
+
+
+inline Square Position::get_push_landing(const Square from, const Square to) const {
+  // Corner pieces can never be pushed
+  if ((file_of(to) == FILE_A || file_of(to) == max_file()) && (rank_of(to) == RANK_1 || rank_of(to) == max_rank()))
+      return SQ_NONE;
+
+  // One step along each axis in the direction of the move (knights push diagonally)
+  int df = (file_of(to) > file_of(from)) - (file_of(to) < file_of(from));
+  int dr = (rank_of(to) > rank_of(from)) - (rank_of(to) < rank_of(from));
+  int f = file_of(to) + df;
+  int r = rank_of(to) + dr;
+
+  // Only diagonal pushes bounce off the edge
+  if (df && dr)
+  {
+      if (f < FILE_A || f > max_file()) f = file_of(to) - df;
+      if (r < RANK_1 || r > max_rank()) r = rank_of(to) - dr;
+  }
+
+  if (f < FILE_A || f > max_file() || r < RANK_1 || r > max_rank())
+      return SQ_NONE;
+
+  return make_square(File(f), Rank(r));
+}
+
 
 inline bool Position::capture_or_promotion(Move m) const {
     assert(is_ok(m));

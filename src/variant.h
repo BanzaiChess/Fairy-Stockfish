@@ -118,6 +118,7 @@ struct Variant {
     bool          pass[COLOR_NB]               = {false, false};
     bool          passOnStalemate[COLOR_NB]    = {false, false};
     bool          makpongRule                  = false;
+    bool enablePush = false;  // Banzai: push rule
     bool          flyingGeneral                = false;
     Rank          soldierPromotionRank         = RANK_1;
     EnclosingRule flipEnclosedPieces           = NO_ENCLOSING;

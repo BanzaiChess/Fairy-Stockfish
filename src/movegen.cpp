@@ -73,6 +73,18 @@ ExtMove* make_move_and_gating(const Position& pos,
         return moveList;
     }
 
+    // A pawn pushed to promotion must underpromote: one move for each choice
+    if (T == NORMAL && pos.enable_push() && from != to && (pos.pieces(us, PAWN) & to))
+    {
+        Square landing = pos.get_push_landing(from, to);
+        if (is_ok(landing) && (pos.promotion_zone(us) & landing))
+        {
+            for (PieceSet ps = pos.promotion_piece_types(us) & ~piece_set(QUEEN); ps;)
+                *moveList++ = make<PROMOTION>(from, to, pop_msb(ps));
+            return moveList;
+        }
+    }
+
     *moveList++ = make<T>(from, to, pt);
 
     // Gating moves
@@ -160,15 +172,18 @@ ExtMove* generate_pawn_moves(const Position& pos, ExtMove* moveList, Bitboard ta
     const Bitboard tripleStepRegion      = pos.triple_step_region(Us);
 
     const Bitboard pawns      = pos.pieces(Us, PAWN);
-    const Bitboard movable    = pos.board_bb(Us, PAWN) & ~pos.pieces();
+    // Banzai: with the push rule a pawn may also land on a friendly piece
+    const Bitboard movable    = pos.board_bb(Us, PAWN) & ~(pos.enable_push() ? pos.pieces(Them) : pos.pieces());
+    // Squares a pawn can pass through: only empty ones, even when it can push
+    const Bitboard passable   = pos.board_bb(Us, PAWN) & ~pos.pieces();
     const Bitboard capturable = pos.board_bb(Us, PAWN) & pos.pieces(Them);
 
     target = Type == EVASIONS ? target : AllSquares;
 
     // Define single and double push, left and right capture, as well as respective promotion moves
     Bitboard b1 = shift<Up>(pawns) & movable & target;
-    Bitboard b2 = shift<Up>(shift<Up>(pawns & doubleStepRegion) & movable) & movable & target;
-    Bitboard b3 = shift<Up>(shift<Up>(shift<Up>(pawns & tripleStepRegion) & movable) & movable)
+    Bitboard b2 = shift<Up>(shift<Up>(pawns & doubleStepRegion) & passable) & movable & target;
+    Bitboard b3 = shift<Up>(shift<Up>(shift<Up>(pawns & tripleStepRegion) & passable) & passable)
                 & movable & target;
     Bitboard brc = shift<UpRight>(pawns) & capturable & target;
     Bitboard blc = shift<UpLeft>(pawns) & capturable & target;
@@ -313,7 +328,8 @@ ExtMove* generate_moves(const Position& pos, ExtMove* moveList, PieceType Pt, Bi
 
         Bitboard  attacks        = pos.attacks_from(Us, Pt, from);
         Bitboard  quiets         = pos.moves_from(Us, Pt, from);
-        Bitboard  b              = ((attacks & pos.pieces()) | (quiets & ~pos.pieces()));
+        Bitboard  b              = ((attacks & pos.pieces()) | (quiets & ~pos.pieces())
+                                    | (pos.enable_push() ? quiets & pos.pieces(Us) : Bitboard(0)));
         Bitboard  b1             = b & target;
         Bitboard  promotion_zone = pos.promotion_zone(Us);
         PieceType promPt         = pos.promoted_piece_type(Pt);
@@ -407,12 +423,16 @@ ExtMove* generate_all(const Position& pos, ExtMove* moveList) {
     Bitboard       target;
 
     // Skip generating non-king moves when in double check
-    if (Type != EVASIONS || !more_than_one(pos.checkers() & ~pos.non_sliding_riders()))
+    if (Type != EVASIONS || pos.enable_push() || !more_than_one(pos.checkers() & ~pos.non_sliding_riders()))
     {
         target = Type == EVASIONS     ? between_bb(ksq, lsb(pos.checkers()))
-               : Type == NON_EVASIONS ? ~pos.pieces(Us)
+               : Type == NON_EVASIONS ? (pos.enable_push() ? AllSquares : ~pos.pieces(Us))
                : Type == CAPTURES     ? pos.pieces(~Us)
                                       : ~pos.pieces();  // QUIETS || QUIET_CHECKS
+
+        // Banzai: pushes are quiet moves onto friendly pieces
+        if (pos.enable_push() && Type == QUIETS)
+            target |= pos.pieces(Us);
 
         if (Type == EVASIONS)
         {
@@ -422,6 +442,9 @@ ExtMove* generate_all(const Position& pos, ExtMove* moveList) {
             Square checksq = lsb(pos.checkers());
             if (LeaperAttacks[~Us][type_of(pos.piece_on(checksq))][checksq] & pos.square<KING>(Us))
                 target = pos.checkers();
+            // Banzai: a push can block a check or move the king from any square
+            if (pos.enable_push())
+                target = AllSquares;
         }
 
         // Remove inaccessible squares (outside board + wall squares)
@@ -488,7 +511,7 @@ ExtMove* generate_all(const Position& pos, ExtMove* moveList) {
     {
         Bitboard b = ((pos.attacks_from(Us, KING, ksq) & pos.pieces())
                       | (pos.moves_from(Us, KING, ksq) & ~pos.pieces()))
-                   & (Type == EVASIONS ? ~pos.pieces(Us) : target);
+                   & (Type == EVASIONS ? (pos.enable_push() ? AllSquares : ~pos.pieces(Us)) : target);
         while (b)
             moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, ksq, pop_lsb(b));
 
