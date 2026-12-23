@@ -1,0 +1,23 @@
+name: banzai-scacchiera
+on:
+  push:
+    branches: [ banzai-aggiornato ]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.10
+      - name: Compila il motore
+        working-directory: src
+        env:
+          CXXFLAGS: -s SINGLE_FILE=1 -s MODULARIZE=1 -s EXPORT_NAME=Ffish
+        run: make -f Makefile_js build largeboards=no
+      - name: Monta la scacchiera
+        run: python3 banzai-test/monta.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scacchiera-banzai
+          path: Banco_di_prova_Banzai.html
