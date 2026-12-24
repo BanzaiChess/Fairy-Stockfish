@@ -1465,13 +1465,14 @@ inline Square Position::get_push_landing(const Square from, const Square to) con
 inline bool Position::capture_or_promotion(Move m) const {
     assert(is_ok(m));
     return type_of(m) == PROMOTION || type_of(m) == EN_PASSANT
-        || (type_of(m) != CASTLING && !empty(to_sq(m)));
+        || (type_of(m) != CASTLING && !empty(to_sq(m)) && !is_push(m));
 }
 
 inline bool Position::capture(Move m) const {
     assert(is_ok(m));
     // Castling is encoded as "king captures rook"
-    return (!empty(to_sq(m)) && type_of(m) != CASTLING && from_sq(m) != to_sq(m))
+    // Banzai: a push lands on a friendly piece but captures nothing
+    return (!empty(to_sq(m)) && type_of(m) != CASTLING && from_sq(m) != to_sq(m) && !is_push(m))
         || type_of(m) == EN_PASSANT;
 }
 

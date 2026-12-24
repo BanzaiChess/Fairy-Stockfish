@@ -2821,6 +2821,10 @@ Value Position::blast_see(Move m) const {
 
 bool Position::see_ge(Move m, Value threshold) const {
 
+    // Banzai: a push wins no material, the piece on the target square is our own
+    if (is_push(m))
+        return VALUE_ZERO >= threshold;
+
     assert(is_ok(m));
 
     // Only deal with normal moves, assume others pass a simple SEE
