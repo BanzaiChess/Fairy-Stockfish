@@ -613,6 +613,20 @@ string UCI::move(const Position& pos, Move m) {
             move += UCI::square(pos, gating_square(m));
     }
 
+    // Banzai 960: "king onto own rook" already means castling, so a push that looks
+    // the same gets an "s" suffix (s for spinta)
+    if (   pos.enable_push() && pos.is_chess960() && type_of(m) == NORMAL
+        && type_of(pos.moved_piece(m)) == KING)
+    {
+        Color us = pos.side_to_move();
+        for (CastlingRights side : { KING_SIDE, QUEEN_SIDE })
+        {
+            CastlingRights cr = us & side;
+            if (pos.can_castle(cr) && !pos.castling_impeded(cr) && pos.castling_rook_square(cr) == to)
+                move += 's';
+        }
+    }
+
     // Wall square
     if (pos.walling() && CurrentProtocol != XBOARD)
         move += "," + UCI::square(pos, to) + UCI::square(pos, gating_square(m));
